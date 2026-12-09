@@ -1,0 +1,5 @@
+.blender_isolated/
+dist/
+*.blend1
+__pycache__/
+.test_*/

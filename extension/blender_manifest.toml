@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "seamblend"
+version = "0.3.1-alpha"
+name = "SeamBlend"
+tagline = "One-click soft fade across the seams between materials"
+maintainer = "hassanziah-byte"
+type = "add-on"
+
+blender_version_min = "5.3.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+tags = ["Material", "Shading", "Geometry Nodes"]
