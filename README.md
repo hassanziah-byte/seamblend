@@ -7,9 +7,12 @@ turns every such seam into a smooth cross-fade, without touching how your materi
 anywhere else.
 
 ## Install
-Download the latest `seamblend-<version>.zip` from
-[Releases](https://github.com/hassanziah-byte/seamblend/releases) and drag it into Blender,
-or use *Edit › Preferences › Get Extensions › Install from Disk*.
+Drag this link into Blender 5.3+ (you get update notifications too):
+[SeamBlend 0.3.1-alpha](https://github.com/hassanziah-byte/seamblend/releases/download/v0.3.1-alpha/seamblend-0.3.1-alpha.zip?repository=https%3A%2F%2Fgithub.com%2Fhassanziah-byte%2Fseamblend%2Freleases%2Flatest%2Fdownload%2Findex.json&blender_version_min=5.3.0)
+
+Or download `seamblend-<version>.zip` from
+[Releases](https://github.com/hassanziah-byte/seamblend/releases) and use
+*Edit › Preferences › Get Extensions › Install from Disk*.
 
 ## Use
 1. Select one or more objects.
