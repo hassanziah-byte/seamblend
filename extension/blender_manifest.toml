@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "seamblend"
-version = "0.3.1-alpha"
+version = "0.3.2-alpha"
 name = "SeamBlend"
 tagline = "One-click soft fade across the seams between materials"
 maintainer = "hassanziah-byte"

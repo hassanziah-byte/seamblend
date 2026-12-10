@@ -138,3 +138,27 @@ mod.node_group = old_ng
 core.build_modifier(o2)
 check(abs(getin(o2, "Fade Width") - 0.0004) < 1e-9 and abs(getin(o2, "Softness") - 0.6) < 1e-6, "defaults applied on upgrade")
 print("RESULT4", "OK" if not fails else f"{len(fails)} FAIL")
+
+# nodes copy-pasted from a blended material keep the tag; a duplicated material
+# keeps a stale original-surface record. Blending must not crash or delete them.
+P = bpy.data.materials.new("Pasted"); P.use_nodes = True
+pt = P.node_tree
+bs = pt.nodes.get("Principled BSDF")
+pt.nodes.remove(bs)
+mixp = pt.nodes.new("ShaderNodeMixShader"); mixp[core.TAG] = 1
+d1 = pt.nodes.new("ShaderNodeBsdfDiffuse"); d1[core.TAG] = 1
+pt.links.new(d1.outputs[0], mixp.inputs[1])
+pt.links.new(mixp.outputs[0], pt.nodes["Material Output"].inputs["Surface"])
+P[core.MAT_ORIG] = ["Principled BSDF", "BSDF"]
+o2.material_slots[1].material = P
+o2.seamblend.pairs.clear(); core.sync_pairs(o2)
+try:
+    core.blend_objects([o2]); crashed = False
+except Exception as e:
+    crashed = True; print("ERR", repr(e))
+check(not crashed, "pasted tagged nodes do not crash blend")
+check(P.node_tree.nodes.get(d1.name) is not None and P.node_tree.nodes.get(mixp.name) is not None, "pasted nodes kept")
+check(any(n.get(core.TAG) and n.bl_idname == "ShaderNodeAttribute" for n in P.node_tree.nodes), "pasted material now blended")
+core.remove_objects([o2])
+check(P.node_tree.nodes.get(d1.name) is not None and not P.get(core.MAT_ORIG), "remove keeps pasted nodes")
+print("RESULT5", "OK" if not fails else f"{len(fails)} FAIL")

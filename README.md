@@ -8,7 +8,7 @@ anywhere else.
 
 ## Install
 Drag this link into Blender 5.3+ (you get update notifications too):
-[SeamBlend 0.3.1-alpha](https://github.com/hassanziah-byte/seamblend/releases/download/v0.3.1-alpha/seamblend-0.3.1-alpha.zip?repository=https%3A%2F%2Fgithub.com%2Fhassanziah-byte%2Fseamblend%2Freleases%2Flatest%2Fdownload%2Findex.json&blender_version_min=5.3.0)
+[SeamBlend 0.3.2-alpha](https://github.com/hassanziah-byte/seamblend/releases/download/v0.3.2-alpha/seamblend-0.3.2-alpha.zip?repository=https%3A%2F%2Fgithub.com%2Fhassanziah-byte%2Fseamblend%2Freleases%2Flatest%2Fdownload%2Findex.json&blender_version_min=5.3.0)
 
 Or download `seamblend-<version>.zip` from
 [Releases](https://github.com/hassanziah-byte/seamblend/releases) and use

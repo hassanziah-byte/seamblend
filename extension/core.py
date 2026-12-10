@@ -541,10 +541,40 @@ def original_surface(mat):
     return l.from_node, l.from_socket
 
 
+def sanitize_material(mat):
+    """Repair stale SeamBlend marks without deleting anything.
+
+    Nodes copy-pasted from a blended material keep the SeamBlend tag, and a
+    duplicated material keeps the original-surface record. If the record does
+    not point at a live, untagged node, or there are no tagged nodes at all,
+    the material's nodes are the user's own: untag them and drop the record.
+    Returns True if something was repaired."""
+    if not mat or not mat.use_nodes or mat.node_tree is None:
+        return False
+    nt = mat.node_tree
+    tagged = [n for n in nt.nodes if n.get(TAG)]
+    rec = mat.get(MAT_ORIG)
+    if not rec and not tagged:
+        return False
+    orig_ok = False
+    if rec:
+        n = nt.nodes.get(rec[0])
+        orig_ok = (n is not None and not n.get(TAG)
+                   and any(o.identifier == rec[1] for o in n.outputs))
+    if orig_ok and tagged:
+        return False
+    for n in tagged:
+        del n[TAG]
+    if MAT_ORIG in mat:
+        del mat[MAT_ORIG]
+    return True
+
+
 def strip_material(mat):
     """Remove every SeamBlend node and relink the original surface."""
     if not mat or not mat.use_nodes:
         return
+    sanitize_material(mat)
     nt = mat.node_tree
     node, sock = original_surface(mat)
     for n in [n for n in nt.nodes if n.get(TAG)]:
@@ -583,7 +613,9 @@ def _copy_surface_into(src_mat, dst_mat, row):
                     fs = next(o for o in m[l.from_node].outputs if o.identifier == l.from_socket.identifier)
                     ts = next(x for x in m[n].inputs if x.identifier == i.identifier)
                     nt.links.new(fs, ts)
-    return next(o for o in m[s_node].outputs if o.identifier == s_sock.identifier)
+    if s_node not in m:
+        return None
+    return next((o for o in m[s_node].outputs if o.identifier == s_sock.identifier), None)
 
 
 def _upstream_from_node(node):
@@ -638,6 +670,8 @@ def inject_material(mat, neighbours):
 def rebuild_all_materials():
     """Neighbour sets are the union over every object with a SeamBlend modifier,
     so a material shared by several objects fades into each of its neighbours."""
+    for mat in bpy.data.materials:
+        sanitize_material(mat)
     neigh = {}
     for obj in bpy.data.objects:
         if obj.type != "MESH" or obj.modifiers.get(MOD_NAME) is None:
