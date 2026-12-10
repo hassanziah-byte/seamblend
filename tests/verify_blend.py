@@ -70,7 +70,7 @@ check(tagged(A) and tagged(B), "nodes injected into A and B")
 check(not tagged(C), "glass untouched")
 outA = A.node_tree.nodes["Material Output"].inputs["Surface"].links[0].from_node
 check(outA.bl_idname == "ShaderNodeMixShader", "A output via mix")
-ramps = [n for n in tagged(B) if n.bl_idname == "ShaderNodeValToRGB"]
+ramps = [n for g in tagged(B) if g.bl_idname == "ShaderNodeGroup" for n in g.node_tree.nodes if n.bl_idname == "ShaderNodeValToRGB"]
 check(ramps and len(ramps[0].color_ramp.elements) == 3, "ramp copied with its stops")
 
 # width edit -> wider fade
@@ -162,3 +162,34 @@ check(any(n.get(core.TAG) and n.bl_idname == "ShaderNodeAttribute" for n in P.no
 core.remove_objects([o2])
 check(P.node_tree.nodes.get(d1.name) is not None and not P.get(core.MAT_ORIG), "remove keeps pasted nodes")
 print("RESULT5", "OK" if not fails else f"{len(fails)} FAIL")
+
+# 0.3.3: looks live in one shared node group per material; deleting the modifier
+# by hand returns every material to its own network; repeated blends don't pile up.
+bpy.ops.wm.read_homefile(use_empty=True)
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=10, y_subdivisions=4, size=0.01)
+o3 = bpy.context.active_object
+X = mk("Big X", (1, 0, 0, 1), ramp=True); Y = mk("Big Y", (0, 0, 1, 1), ramp=True)
+for m in (X, Y): o3.data.materials.append(m)
+for p in o3.data.polygons: p.material_index = 0 if p.center.x < 0 else 1
+def snap(m):
+    nt = m.node_tree; out = nt.nodes["Material Output"]
+    return (sorted(n.name for n in nt.nodes), out.inputs["Surface"].links[0].from_node.name)
+before = {m.name: snap(m) for m in (X, Y)}
+core.blend_objects([o3]); core.blend_objects([o3]); core.blend_objects([o3])
+for m in (X, Y):
+    tagged = [n for n in m.node_tree.nodes if n.get(core.TAG)]
+    check(len(tagged) == 3, f"{m.name}: 3 SeamBlend nodes after 3 blends ({len(tagged)})")
+    check(any(n.bl_idname == "ShaderNodeGroup" and n.node_tree for n in tagged), f"{m.name}: look is a node group")
+looks = [g for g in bpy.data.node_groups if g.name.startswith(core.LOOK_PREFIX)]
+check(len(looks) == 2, f"one look group per material ({len(looks)})")
+check(any(n.bl_idname == "ShaderNodeValToRGB" for n in looks[0].nodes), "look group holds the ramp")
+check(not core.needs_rebuild(), "in sync after blend")
+o3.modifiers.remove(o3.modifiers[core.MOD_NAME])           # user deletes the modifier
+check(core.needs_rebuild(), "deleted modifier detected")
+sb._apply_rebuild()                                         # what the watcher runs
+for m in (X, Y):
+    check(snap(m) == before[m.name], f"{m.name}: back to original after modifier delete")
+    check(not m.get(core.MAT_ORIG), f"{m.name}: record cleared")
+check(not [g for g in bpy.data.node_groups if g.name.startswith(core.LOOK_PREFIX)], "look groups removed")
+sig0 = sb._signature(); core.blend_objects([o3]); check(sb._signature() != sig0, "signature tracks modifier")
+print("RESULT6", "OK" if not fails else f"{len(fails)} FAIL")

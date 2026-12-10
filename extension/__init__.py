@@ -2,6 +2,7 @@
 """SeamBlend - one-click soft fade across the seams between materials."""
 
 import bpy
+from bpy.app.handlers import persistent
 from bpy.props import (BoolProperty, CollectionProperty, IntProperty,
                        PointerProperty)
 
@@ -190,6 +191,55 @@ class SEAMBLEND_PT_main(bpy.types.Panel):
             _draw_object(body, o, active)
 
 
+# --------------------------------------------------------------------------- #
+# Watcher: deleting the SeamBlend modifier (or the object, or changing a slot's
+# material) by hand puts the materials back / re-blends them automatically.
+# --------------------------------------------------------------------------- #
+_state = {"sig": None, "pending": False}
+
+
+def _signature():
+    sig = []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.modifiers.get(core.MOD_NAME) is None:
+            continue
+        s = o.material_slots
+        mats = tuple(x.material.name if x.material else "" for x in s)
+        pairs = tuple((p.slot_a, p.slot_b) for p in o.seamblend.pairs if p.enabled)
+        sig.append((o.name, mats, pairs))
+    return tuple(sorted(sig))
+
+
+def _apply_rebuild():
+    _state["pending"] = False
+    try:
+        if core.needs_rebuild():
+            core.rebuild_all_materials()
+    finally:
+        _state["sig"] = _signature()
+    return None
+
+
+def _schedule():
+    if not _state["pending"]:
+        _state["pending"] = True
+        bpy.app.timers.register(_apply_rebuild, first_interval=0.05)
+
+
+@persistent
+def _on_depsgraph(scene, depsgraph):
+    sig = _signature()
+    if sig != _state["sig"]:
+        _state["sig"] = sig
+        _schedule()
+
+
+@persistent
+def _on_load(*_):
+    _state["sig"] = None
+    _schedule()
+
+
 classes = (SEAMBLEND_PG_pair, SEAMBLEND_PG_object, SEAMBLEND_OT_blend,
            SEAMBLEND_OT_remove, SEAMBLEND_OT_fix_uv_smooth, SEAMBLEND_OT_select,
            SEAMBLEND_PT_main)
@@ -202,9 +252,20 @@ def register():
     bpy.types.Scene.seamblend_enabled = BoolProperty(
         name="SeamBlend", default=True, update=_scene_visibility,
         description="Master switch: show or hide every seam fade in the scene")
+    bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
+    bpy.app.handlers.load_post.append(_on_load)
+    _state["sig"] = None
+    _schedule()
 
 
 def unregister():
+    for h, f in ((bpy.app.handlers.depsgraph_update_post, _on_depsgraph),
+                 (bpy.app.handlers.load_post, _on_load)):
+        if f in h:
+            h.remove(f)
+    if bpy.app.timers.is_registered(_apply_rebuild):
+        bpy.app.timers.unregister(_apply_rebuild)
+    _state["pending"] = False
     del bpy.types.Scene.seamblend_enabled
     del bpy.types.Object.seamblend
     for c in reversed(classes):

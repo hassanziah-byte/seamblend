@@ -586,36 +586,52 @@ def strip_material(mat):
         del mat[MAT_ORIG]
 
 
-def _copy_surface_into(src_mat, dst_mat, row):
-    """Copy src_mat's original surface network into dst_mat. Returns output socket."""
+LOOK_PREFIX = "SeamBlend Look \u00b7 "
+
+
+def _look_group(src_mat):
+    """Node group holding a copy of src_mat's own surface network, output = Shader.
+    One group per material, shared by every material that fades into it, so a
+    blended material only gains a group node + attribute + mix per seam."""
     s_node, s_sock = original_surface(src_mat)
     if s_sock is None:
         return None
-    nodes = _upstream_from_node(s_node)
-    ymin = min((n.location.y for n in dst_mat.node_tree.nodes), default=0.0)
-    xs = [n.location.x for n in nodes] or [0.0]
-    ys = [n.location.y for n in nodes] or [0.0]
-    dx = -max(xs) - 200.0
-    dy = ymin - max(ys) + COPY_OFFSET_Y * 0.3 - 200.0
+    nodes = [n for n in _upstream_from_node(s_node) if n.bl_idname != "NodeFrame"]
+    name = LOOK_PREFIX + src_mat.name
+    old = bpy.data.node_groups.get(name)
+    if old is not None:
+        bpy.data.node_groups.remove(old)
+    ng = bpy.data.node_groups.new(name, "ShaderNodeTree")
+    ng[TAG] = 1
+    ng.interface.new_socket("Shader", in_out="OUTPUT", socket_type="NodeSocketShader")
     m = {}
-    nt = dst_mat.node_tree
     for n in nodes:
-        if n.bl_idname == "NodeFrame":
-            continue
-        c = _copy_node(n, nt)
-        c.location = (n.location.x + dx, n.location.y + dy)
-        c.label = f"SB {src_mat.name}: {c.label}"
+        c = _copy_node(n, ng)
+        c.location = (n.location.x, n.location.y)
+        c.label = n.label or n.name
         m[n] = c
     for n in nodes:
         for i in n.inputs:
             for l in i.links:
-                if l.from_node in m and n in m:
-                    fs = next(o for o in m[l.from_node].outputs if o.identifier == l.from_socket.identifier)
-                    ts = next(x for x in m[n].inputs if x.identifier == i.identifier)
-                    nt.links.new(fs, ts)
-    if s_node not in m:
+                if l.from_node in m:
+                    fs = next((o for o in m[l.from_node].outputs if o.identifier == l.from_socket.identifier), None)
+                    ts = next((x for x in m[n].inputs if x.identifier == i.identifier), None)
+                    if fs is not None and ts is not None:
+                        ng.links.new(fs, ts)
+    src = m.get(s_node)
+    out_sock = src and next((o for o in src.outputs if o.identifier == s_sock.identifier), None)
+    if out_sock is None:
+        bpy.data.node_groups.remove(ng)
         return None
-    return next((o for o in m[s_node].outputs if o.identifier == s_sock.identifier), None)
+    go = ng.nodes.new("NodeGroupOutput")
+    go.location = (max(n.location.x for n in nodes) + 300, s_node.location.y)
+    ng.links.new(out_sock, go.inputs[0])
+    return ng
+
+
+def _remove_look_groups():
+    for ng in [g for g in bpy.data.node_groups if g.get(TAG) and g.name.startswith(LOOK_PREFIX)]:
+        bpy.data.node_groups.remove(ng)
 
 
 def _upstream_from_node(node):
@@ -631,14 +647,17 @@ def _upstream_from_node(node):
     return seen
 
 
-def inject_material(mat, neighbours):
-    """neighbours: ordered list of materials whose look fades into `mat`."""
+def inject_material(mat, neighbours, looks=None):
+    """neighbours: ordered list of materials whose look fades into `mat`.
+    looks: {material: node group} built from the neighbours' clean networks."""
     strip_material(mat)
     if not neighbours or not mat.use_nodes:
         return 0
     node, sock = original_surface(mat)
     if sock is None:
         return 0
+    if looks is None:
+        looks = {nb: _look_group(nb) for nb in neighbours}
     mat[MAT_ORIG] = [node.name, sock.identifier]
     nt = mat.node_tree
     out = _active_output(nt)
@@ -647,56 +666,90 @@ def inject_material(mat, neighbours):
     out.location.x += 250 * len(neighbours)
     done = 0
     for row, nb in enumerate(neighbours):
-        s = _copy_surface_into(nb, mat, row)
-        if s is None:
+        ng = looks.get(nb)
+        if ng is None:
             continue
+        gn = nt.nodes.new("ShaderNodeGroup"); gn[TAG] = 1
+        gn.node_tree = ng
+        gn.label = f"SeamBlend look: {nb.name}"
+        gn.location = (x - 50 + 250 * row, out.location.y - 450)
         at = nt.nodes.new("ShaderNodeAttribute"); at[TAG] = 1
         at.attribute_type = "GEOMETRY"
         at.attribute_name = attr_name(mat, nb)
-        at.label = f"SeamBlend ← {nb.name}"
+        at.label = f"SeamBlend \u2190 {nb.name}"
         at.location = (x - 50 + 250 * row, out.location.y - 250)
         mx = nt.nodes.new("ShaderNodeMixShader"); mx[TAG] = 1
-        mx.label = f"SeamBlend ← {nb.name}"
+        mx.label = f"SeamBlend \u2190 {nb.name}"
         mx.location = (x + 250 * row, out.location.y)
         nt.links.new(_sock(at.outputs, "Fac"), mx.inputs[0])
         nt.links.new(cur, mx.inputs[1])
-        nt.links.new(s, mx.inputs[2])
+        nt.links.new(gn.outputs[0], mx.inputs[2])
         cur = mx.outputs[0]
         done += 1
     nt.links.new(cur, out.inputs["Surface"])
     return done
 
 
-def rebuild_all_materials():
-    """Neighbour sets are the union over every object with a SeamBlend modifier,
-    so a material shared by several objects fades into each of its neighbours."""
-    for mat in bpy.data.materials:
-        sanitize_material(mat)
+def neighbour_map():
+    """{material: sorted unique neighbour materials} over every object that has
+    a SeamBlend modifier. Objects whose modifier was deleted do not count."""
     neigh = {}
     for obj in bpy.data.objects:
         if obj.type != "MESH" or obj.modifiers.get(MOD_NAME) is None:
             continue
         s = obj.material_slots
         for p in obj.seamblend.pairs:
-            if not p.enabled:
+            if not p.enabled or p.slot_a >= len(s) or p.slot_b >= len(s):
                 continue
             ma, mb = s[p.slot_a].material, s[p.slot_b].material
             if not (ma and mb) or ma == mb:
                 continue
-            neigh.setdefault(ma, []).append(mb)
-            neigh.setdefault(mb, []).append(ma)
+            neigh.setdefault(ma, set()).add(mb)
+            neigh.setdefault(mb, set()).add(ma)
+    return {m: sorted(v, key=lambda x: x.name) for m, v in neigh.items()}
+
+
+def _injected(mat):
+    return bool(mat.use_nodes and mat.node_tree
+                and (mat.get(MAT_ORIG) or any(n.get(TAG) for n in mat.node_tree.nodes)))
+
+
+def needs_rebuild():
+    """True if any material's SeamBlend nodes do not match the current seams
+    (e.g. the modifier or the object was deleted, a slot material changed)."""
+    neigh = neighbour_map()
     for mat in bpy.data.materials:
-        if mat.get(MAT_ORIG) or (mat.use_nodes and any(n.get(TAG) for n in mat.node_tree.nodes)):
-            if mat not in neigh:
-                strip_material(mat)
+        want = {attr_name(mat, nb) for nb in neigh.get(mat, ())}
+        have = set()
+        if mat.use_nodes and mat.node_tree:
+            have = {n.attribute_name for n in mat.node_tree.nodes
+                    if n.get(TAG) and n.bl_idname == "ShaderNodeAttribute"}
+        if want != have:
+            return True
+        if not want and _injected(mat):
+            return True
+    return False
+
+
+def rebuild_all_materials():
+    """Neighbour sets are the union over every object with a SeamBlend modifier,
+    so a material shared by several objects fades into each of its neighbours.
+    Every material is first returned to its own network, then re-blended."""
+    for mat in bpy.data.materials:
+        sanitize_material(mat)
+    for mat in bpy.data.materials:
+        if _injected(mat):
+            strip_material(mat)
+    _remove_look_groups()
+    neigh = neighbour_map()
+    looks = {}
+    for nbs in neigh.values():
+        for nb in nbs:
+            if nb not in looks:
+                looks[nb] = _look_group(nb)
     count = 0
     for mat, nbs in neigh.items():
-        uniq = []
-        for m in nbs:
-            if m not in uniq:
-                uniq.append(m)
-        uniq.sort(key=lambda m: m.name)
-        count += inject_material(mat, uniq)
+        count += inject_material(mat, nbs, looks)
     return count
 
 

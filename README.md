@@ -8,7 +8,7 @@ anywhere else.
 
 ## Install
 Drag this link into Blender 5.3+ (you get update notifications too):
-[SeamBlend 0.3.2-alpha](https://github.com/hassanziah-byte/seamblend/releases/download/v0.3.2-alpha/seamblend-0.3.2-alpha.zip?repository=https%3A%2F%2Fgithub.com%2Fhassanziah-byte%2Fseamblend%2Freleases%2Flatest%2Fdownload%2Findex.json&blender_version_min=5.3.0)
+[SeamBlend 0.3.3-alpha](https://github.com/hassanziah-byte/seamblend/releases/download/v0.3.3-alpha/seamblend-0.3.3-alpha.zip?repository=https%3A%2F%2Fgithub.com%2Fhassanziah-byte%2Fseamblend%2Freleases%2Flatest%2Fdownload%2Findex.json&blender_version_min=5.3.0)
 
 Or download `seamblend-<version>.zip` from
 [Releases](https://github.com/hassanziah-byte/seamblend/releases) and use
@@ -31,7 +31,8 @@ Tweak it on the **SeamBlend** modifier (or in the N panel, which shows every ble
   default (they are layers, not paint).
 - The modifier's eye/camera icons, the per-object checkbox and the panel-header master switch
   hide the effect; hidden = your original materials exactly.
-- **Remove** (X) deletes everything SeamBlend added.
+- **Remove** (X) deletes everything SeamBlend added. Deleting the `SeamBlend` modifier (or the
+  object) by hand does the same: the materials go back to their own nodes automatically.
 - **Keep UV Boundaries** appears when a Subdivision uses UV Smooth = All, which bends
   brushed/anisotropic textures into arcs near UV seams.
 
@@ -40,7 +41,8 @@ Tweak it on the **SeamBlend** modifier (or in the N panel, which shows every ble
   material seam on the final evaluated mesh (after Subdivision, Mirror, Curve, …), so widths
   are real millimetres regardless of topology. It stores a per-seam weight that is exactly 0.5
   on the seam.
-- Each material gets a copy of its neighbour's surface network mixed in by that weight. All
+- Each material's look is copied once into a shared node group, `SeamBlend Look · <material>`.
+  A blended material only gains 3 nodes per seam (that group, an Attribute, a Mix Shader). All
   added nodes are tagged; your own nodes are never edited. Objects without the weight render
   the original material, so shared materials stay safe.
 
